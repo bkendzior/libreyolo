@@ -799,8 +799,16 @@ class LibreRFDETR(BaseModel):
             )
         is_grouppose = self._is_pose and len(num_keypoints_per_class) > 0
 
+        # class_embed always emits one extra background/no-object channel
+        # (detect_nb_classes subtracts it back out when sizing self.nb_classes).
+        # Every non-GroupPose task must drop that channel before topk selection,
+        # not just pose: leaving it in lets a low-confidence query's background
+        # score win top-k, surfacing a "detection" whose class index is one past
+        # every real class the model declares in self.names. GroupPose keeps
+        # every column on purpose (see the comment above) and is unaffected
+        # since is_grouppose is already False whenever this fires.
         logits = output["pred_logits"]
-        if self._is_pose and not is_grouppose and logits.shape[-1] > self.nb_classes:
+        if not is_grouppose and logits.shape[-1] > self.nb_classes:
             output = dict(output)
             output["pred_logits"] = logits[..., : self.nb_classes]
             logits = output["pred_logits"]
